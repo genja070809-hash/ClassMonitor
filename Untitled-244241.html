@@ -1,0 +1,1066 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>ClassMonitor — Панель посещаемости</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <style>
+  :root{
+    /* салатовый */
+    --brand:#7bd389; --brand-2:#62c37a;
+    --bg:#f7faf8; --bg2:#eef5f0; --text:#0e1111; --text-strong:#0a0c0c; --muted:#667a6e;
+    --card:#ffffff; --border:#e0e7e2; --ring:rgba(98,195,122,.25); --chip:#f1f7f3;
+    --chart-grid:rgba(80,110,90,.22); --chart-text:#0e1111; --chart-fill:linear-gradient(180deg,#7bd389,#7bd389cc);
+    --heat-day:#f3f7f4; --heat-mid:#d7e9df; --heat-high:#a7d4be; --heat-top:#5fb387;
+
+    --danger:#e53935; --danger-border:#c62828;
+  }
+  :root[data-theme="dark"]{
+    --brand:#7bd389; --brand-2:#62c37a;
+    --bg:#0a0f0d; --bg2:#0f1613; --text:#e7efe9; --text-strong:#ffffff; --muted:#9eb2a6;
+    --card:#0d1411; --border:#16201b; --ring:rgba(98,195,122,.33); --chip:#102019;
+    --chart-grid:rgba(160,190,170,.22); --chart-text:#e7efe9; --chart-fill:linear-gradient(180deg,#7bd389,#7bd389cc);
+    --heat-day:#0f1a15; --heat-mid:#163426; --heat-high:#1f4a37; --heat-top:#2d7a57;
+
+    --danger:#ef5350; --danger-border:#e53935;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;
+    font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Inter,Arial,sans-serif;
+    color:var(--text);
+    background:linear-gradient(180deg,var(--bg2),var(--bg))
+  }
+  a{color:var(--brand);text-decoration:none}
+  .container{max-width:1040px;margin:18px auto;padding:0 14px}
+  .topbar{
+    position:sticky;top:0;z-index:50;
+    background:linear-gradient(90deg,var(--brand),var(--brand-2));
+    color:#fff;padding:10px 12px;
+    display:flex;align-items:center;gap:10px
+  }
+  .brand{display:flex;align-items:center;gap:10px;font-weight:900}
+  .logo{width:34px;height:34px;border-radius:10px;background:#fff;color:var(--brand);
+        display:grid;place-items:center;font-size:12px;font-weight:900;letter-spacing:.5px}
+  .grow{flex:1}
+  .btn{
+    display:inline-flex;align-items:center;gap:8px;
+    border:none;border-radius:10px;padding:10px 14px;cursor:pointer;
+    user-select:none;margin:0 8px 8px 0;font-size:.95rem
+  }
+  .btn:active{transform:translateY(1px)}
+  .btn-primary{background:var(--brand);color:#fff;border:1px solid #4cb167}
+  .btn-ghost{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.3)}
+  .btn-danger{background:var(--danger);color:#fff;border:1px solid var(--danger-border)}
+  .card{
+    background:var(--card);border:1px solid var(--border);border-radius:12px;
+    box-shadow:0 6px 18px rgba(0,0,0,.05);padding:12px;margin:10px 0
+  }
+  label{display:flex;flex-direction:column;gap:6px;margin:6px 0;color:var(--muted);font-size:.94rem}
+  input,select,textarea{
+    padding:12px;border:1px solid var(--border);border-radius:10px;
+    background:transparent;color:var(--text);font-size:1rem;outline:none
+  }
+  input:focus,select:focus,textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--ring)}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+  @media(max-width:720px){.grid{grid-template-columns:1fr}}
+  .cell{display:flex;gap:10px;align-items:center}
+  .end{margin-left:auto}
+  .avatar{
+    width:28px;height:28px;border-radius:8px;display:grid;place-items:center;
+    background:var(--chip);border:1px solid var(--border);font-size:11px;font-weight:800;color:var(--muted)
+  }
+  .title{font-weight:800;color:var(--text-strong)}
+  .sub{color:var(--muted);font-size:.9rem}
+  table{width:100%;border-collapse:collapse;margin-top:6px}
+  th,td{padding:7px 9px;border-bottom:1px solid var(--border);text-align:left}
+  th{background:rgba(0,0,0,.02);cursor:pointer}
+  section{display:none}
+  section.active{display:block}
+
+  /* миникарточки статистики */
+  .stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:4px}
+  .stat{display:flex;align-items:center;gap:10px;padding:10px;border-radius:12px;border:1px solid var(--border);background:var(--card)}
+  .stat .val{font-weight:800}
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand"><div class="logo">CM</div><div>ClassMonitor</div></div>
+    <div class="grow"></div>
+    <button class="btn btn-ghost" onclick="toggleTheme()">
+      <span id="themeIcon">☀️</span><span id="themeLabel">Светлая</span>
+    </button>
+  </div>
+  <div class="container">
+    <div id="app"></div>
+  </div>
+
+  <script>
+  // --- ТЕМНАЯ / СВЕТЛАЯ ТЕМА ---
+  (function(){
+    const saved = localStorage.getItem('cm-theme');
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const theme = saved || (prefersDark ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', theme);
+    window.addEventListener('DOMContentLoaded', ()=>{
+      const L=document.getElementById('themeLabel'),
+            I=document.getElementById('themeIcon');
+      if(L) L.textContent = theme==='dark'?'Тёмная':'Светлая';
+      if(I) I.textContent = theme==='dark'?'🌙':'☀️';
+    });
+  })();
+  function toggleTheme(){
+    const html=document.documentElement;
+    const next= html.getAttribute('data-theme')==='dark'?'light':'dark';
+    html.setAttribute('data-theme', next);
+    localStorage.setItem('cm-theme', next);
+    const L=document.getElementById('themeLabel'),
+          I=document.getElementById('themeIcon');
+    if(L) L.textContent = next==='dark'?'Тёмная':'Светлая';
+    if(I) I.textContent = next==='dark'?'🌙':'☀️';
+  }
+  </script>
+
+  <script>
+  // ====== ХРАНИЛИЩЕ ДАННЫХ (localStorage) ======
+  const LS_KEY = 'cm_data_v1';
+
+  // Сильный дефолтный админ (не показываем нигде в UI)
+  const DEFAULT_ADMIN = {
+    email: 'admin@example.com',
+    password: 'Adm1n#2025#Strong!_X9', // длинный сложный
+    name: 'Admin',
+    role: 'admin',
+    linked_student_id: null
+  };
+
+  // Инвайт-код персонала (не показываем в UI)
+  const STAFF_INVITE_CODE = 'CM-STAFF-2025';
+
+  // Начальные демо-данные (если пусто)
+  const DEFAULT_STATE = {
+    users: [ DEFAULT_ADMIN ],
+    groups: [
+      {id:1, name:'ИСП-21-1'},
+      {id:2, name:'А-01'}
+    ],
+    students: [
+      {id:1, full_name:'Иванов Иван', group_id:1},
+      {id:2, full_name:'Петров Пётр', group_id:1},
+      {id:3, full_name:'Сидоров Сергей', group_id:1},
+      {id:4, full_name:'Кузнецов Антон', group_id:2}
+    ],
+    attendance: [
+      {id:1, student_id:1, date:'2025-10-10', hours:2, excused:true,  reason:'Больничный'},
+      {id:2, student_id:1, date:'2025-10-19', hours:1, excused:false, reason:'Другое'},
+      {id:3, student_id:2, date:'2025-10-12', hours:3, excused:true,  reason:'Административное'},
+      {id:4, student_id:3, date:'2025-10-18', hours:2, excused:false, reason:'Практика/Стажировка'}
+    ],
+    nextIds: { group:3, student:5, attendance:5 },
+    session: { email: null }
+  };
+
+  function loadState(){
+    try{
+      const raw = localStorage.getItem(LS_KEY);
+      if(!raw) { localStorage.setItem(LS_KEY, JSON.stringify(DEFAULT_STATE)); return structuredClone(DEFAULT_STATE); }
+      const data = JSON.parse(raw);
+      if(!data.users?.some(u=>u.role==='admin')){
+        data.users = data.users || [];
+        data.users.push(DEFAULT_ADMIN);
+      }
+      if(!data.nextIds){ data.nextIds = {group:1,student:1,attendance:1}; }
+      if(!data.session){ data.session = {email:null}; }
+      return data;
+    }catch(e){
+      console.error('loadState error', e);
+      localStorage.setItem(LS_KEY, JSON.stringify(DEFAULT_STATE));
+      return structuredClone(DEFAULT_STATE);
+    }
+  }
+  function saveState(s){ localStorage.setItem(LS_KEY, JSON.stringify(s)); }
+  let STATE = loadState();
+
+  function getCurrentUser(){
+    const email = STATE.session?.email;
+    if(!email) return null;
+    return STATE.users.find(u=>u.email===email) || null;
+  }
+
+  // ====== УТИЛИТЫ ДАТ ======
+  function fmt(d){ const y=d.getFullYear(), m=String(d.getMonth()+1).padStart(2,'0'), day=String(d.getDate()).padStart(2,'0'); return `${y}-${m}-${day}`; }
+  function todayStr(){ return fmt(new Date()); }
+  function parseDate(str){ const d = new Date(str); return isNaN(d) ? new Date() : d; }
+
+  // ====== РОУТЕР (hash) ======
+  const Routes = {
+    '/': 'dashboard',
+    '/login': 'login',
+    '/register/student': 'registerStudent',
+    '/register/staff': 'registerStaff',
+    '/group': 'group',
+    '/attendance': 'attendance'
+  };
+  function parseQS(qs){ const p = new URLSearchParams(qs||''); const o={}; for(const [k,v] of p) o[k]=v; return o; }
+  function navigate(path){ location.hash = path; }
+  function router(){
+    const mount = document.getElementById('app'); if(!mount) return;
+    const hash = location.hash || '#/';
+    const [path, qs] = hash.slice(1).split('?');
+    const params = parseQS(qs);
+
+    const user = getCurrentUser();
+    const publicPaths = ['/login','/register/student','/register/staff'];
+    const target = Routes[path] ? path : '/';
+
+    if(!user && !publicPaths.includes(target)){
+      renderLogin(mount); return;
+    }
+
+    switch (target){
+      case '/login': renderLogin(mount); break;
+      case '/register/student': renderRegisterStudent(mount); break;
+      case '/register/staff': renderRegisterStaff(mount); break;
+      case '/group': renderGroup(mount, params); break;
+      case '/attendance': renderAttendance(mount, params); break;
+      case '/': default: renderDashboard(mount); break;
+    }
+  }
+  window.addEventListener('hashchange', router);
+  window.addEventListener('DOMContentLoaded', ()=>{ if(!location.hash) navigate('/'); router(); });
+
+  // ====== FLASH ======
+  function toast(msg, ms=2200){
+    const div = document.createElement('div');
+    div.className = 'card';
+    div.style.background = 'var(--chip)';
+    div.style.border = '1px solid var(--border)';
+    div.style.marginTop = '10px';
+    div.textContent = msg;
+    const container = document.querySelector('.container');
+    container?.insertBefore(div, container.firstChild);
+    setTimeout(()=>div.remove(), ms);
+  }
+
+  // ====== ПРАВА ======
+  function isStaff(u){ return !!u && (u.role==='admin' || u.role==='curator' || u.role==='leader'); }
+  function isStudent(u){ return !!u && u.role==='student'; }
+
+  // ====== ЛЕЙАУТ ======
+  function layoutShell(innerHTML){
+    const user = getCurrentUser();
+    return `
+      <div class="row" style="justify-content:flex-end;margin-top:-8px">
+        ${user ? `
+          <span class="btn btn-ghost" style="color:#fff;background:var(--brand);border:1px solid #4cb167">
+            ${user.name} • ${user.role}
+          </span>
+          <button class="btn btn-primary" onclick="logout()">Выйти</button>
+        ` : `
+          <a class="btn btn-primary" href="#/login">Войти</a>
+          <a class="btn btn-primary" href="#/register/student">Регистрация студента</a>
+          <a class="btn btn-primary" href="#/register/staff">Регистрация персонала</a>
+        `}
+      </div>
+      ${innerHTML}
+    `;
+  }
+
+  // ====== ЛОГИН ======
+  function renderLogin(mount){
+    mount.innerHTML = layoutShell(`
+      <section class="active">
+        <div class="card" style="max-width:560px;margin:24px auto">
+          <div class="cell"><div class="avatar">IN</div><div>
+            <div class="title">Вход</div><div class="sub">Введите email и пароль</div>
+          </div></div>
+          <form id="loginForm" style="margin-top:8px">
+            <label>Email <input name="email" type="email" required></label>
+            <label>Пароль <input name="password" type="password" required></label>
+            <div class="row">
+              <button class="btn btn-primary" type="submit">Войти</button>
+              <a class="btn btn-primary" href="#/register/student">Регистрация студента</a>
+              <a class="btn btn-primary" href="#/register/staff">Регистрация персонала</a>
+            </div>
+          </form>
+          <div style="margin-top:8px;color:var(--muted);text-align:center">
+            Инвайт-код персонала скрыт. Введите вручную при регистрации.
+          </div>
+        </div>
+      </section>
+    `);
+    const form = document.getElementById('loginForm');
+    form.addEventListener('submit', (e)=>{
+      e.preventDefault();
+      const fd = new FormData(form);
+      const email = (fd.get('email')||'').toString().trim().toLowerCase();
+      const pwd   = (fd.get('password')||'').toString();
+
+      const u = STATE.users.find(x=>x.email===email);
+      if(!u || u.password !== pwd){
+        toast('Неверная почта или пароль'); return;
+      }
+      STATE.session.email = u.email;
+      saveState(STATE);
+      toast('Вход выполнен');
+      navigate('/');
+    });
+  }
+
+  // ====== РЕГИСТРАЦИЯ: СТУДЕНТ ======
+  function renderRegisterStudent(mount){
+    const groupOptions = STATE.groups.map(g=>`<option value="${g.id}">${g.name}</option>`).join('');
+    const studentOptions = STATE.students
+      .map(s=>{
+        const g = STATE.groups.find(g=>g.id===s.group_id);
+        return `<option value="${s.id}">${s.full_name} (${g?.name||'?'})</option>`;
+      }).join('');
+
+    mount.innerHTML = layoutShell(`
+      <section class="active">
+        <div class="card" style="max-width:560px;margin:24px auto">
+          <div class="cell"><div class="avatar">RS</div><div>
+            <div class="title">Регистрация студента</div>
+            <div class="sub">Выберите свою группу и себя</div>
+          </div></div>
+          <form id="regStudentForm" style="margin-top:8px">
+            <label>Имя <input name="name" required></label>
+            <label>Email <input name="email" type="email" required></label>
+            <label>Пароль <input name="password" type="password" required></label>
+            <label>Группа
+              <select name="group_id" required>
+                ${groupOptions}
+              </select>
+            </label>
+            <label>Выберите себя
+              <select name="student_id" required>
+                ${studentOptions}
+              </select>
+            </label>
+            <div class="row">
+              <button class="btn btn-primary" type="submit">Создать</button>
+              <a class="btn btn-primary" href="#/login">Назад</a>
+            </div>
+          </form>
+        </div>
+      </section>
+    `);
+
+    document.getElementById('regStudentForm').addEventListener('submit', (e)=>{
+      e.preventDefault();
+      const fd = new FormData(e.currentTarget);
+      const name  = (fd.get('name')||'').toString().trim();
+      const email = (fd.get('email')||'').toString().trim().toLowerCase();
+      const pwd   = (fd.get('password')||'').toString();
+      const gid   = parseInt(fd.get('group_id')||'0',10);
+      const sid   = parseInt(fd.get('student_id')||'0',10);
+
+      if(!name || !email || !pwd || !gid || !sid){ toast('Заполните все поля'); return; }
+      if(STATE.users.some(u=>u.email===email)){ toast('Такой пользователь уже существует'); return; }
+
+      const st = STATE.students.find(s=>s.id===sid && s.group_id===gid);
+      if(!st){ toast('Студент не найден в выбранной группе'); return; }
+
+      STATE.users.push({ email, password: pwd, name, role:'student', linked_student_id: sid });
+      saveState(STATE);
+      STATE.session.email = email;
+      saveState(STATE);
+      toast('Регистрация успешна');
+      navigate(`/attendance?sid=${sid}`);
+    });
+  }
+
+  // ====== РЕГИСТРАЦИЯ: ПЕРСОНАЛ ======
+  function renderRegisterStaff(mount){
+    mount.innerHTML = layoutShell(`
+      <section class="active">
+        <div class="card" style="max-width:560px;margin:24px auto">
+          <div class="cell"><div class="avatar">RF</div><div>
+            <div class="title">Регистрация персонала</div>
+            <div class="sub">Куратор/Староста — по инвайт-коду</div>
+          </div></div>
+          <form id="regStaffForm" style="margin-top:8px">
+            <label>Имя <input name="name" required></label>
+            <label>Email <input name="email" type="email" required></label>
+            <label>Пароль <input name="password" type="password" required></label>
+            <label>Роль
+              <select name="role" required>
+                <option value="curator">Куратор</option>
+                <option value="leader">Староста</option>
+              </select>
+            </label>
+            <label>Инвайт-код
+              <input name="code" type="password" placeholder="Введите приглашение" required>
+            </label>
+            <div class="row">
+              <button class="btn btn-primary" type="submit">Создать</button>
+              <a class="btn btn-primary" href="#/login">Назад</a>
+            </div>
+          </form>
+          <div style="margin-top:8px;color:var(--muted);text-align:center">
+            Код не показывается в интерфейсе, вводится вручную.
+          </div>
+        </div>
+      </section>
+    `);
+
+    document.getElementById('regStaffForm').addEventListener('submit', (e)=>{
+      e.preventDefault();
+      const fd = new FormData(e.currentTarget);
+      const name  = (fd.get('name')||'').toString().trim();
+      const email = (fd.get('email')||'').toString().trim().toLowerCase();
+      const pwd   = (fd.get('password')||'').toString();
+      const role  = (fd.get('role')||'curator').toString();
+      const code  = (fd.get('code')||'').toString().trim();
+
+      if(!name || !email || !pwd || !role || !code){ toast('Заполните все поля'); return; }
+      if(code !== STAFF_INVITE_CODE){ toast('Неверный инвайт-код'); return; }
+      if(!['curator','leader'].includes(role)){ toast('Недопустимая роль'); return; }
+      if(STATE.users.some(u=>u.email===email)){ toast('Такой пользователь уже существует'); return; }
+
+      STATE.users.push({ email, password: pwd, name, role, linked_student_id: null });
+      saveState(STATE);
+      STATE.session.email = email;
+      saveState(STATE);
+      toast('Регистрация успешна');
+      navigate('/');
+    });
+  }
+
+  // ====== ВЫХОД ======
+  function logout(){
+    STATE.session.email = null;
+    saveState(STATE);
+    toast('Вы вышли');
+    navigate('/login');
+  }
+
+  // ====== ПОМОЩНИКИ ======
+  function sum(arr, sel = (x)=>x){ return arr.reduce((a,b)=>a+sel(b),0); }
+  function byGroup(groupId){ return STATE.students.filter(s=>s.group_id===groupId); }
+  function byStudent(studentId){ return STATE.attendance.filter(a=>a.student_id===studentId); }
+  function lastNWeeks(n=8){
+    const today = new Date();
+    const monday = new Date(today);
+    monday.setDate(today.getDate() - ((today.getDay()+6)%7));
+    const arr=[];
+    for(let i=n-1;i>=0;i--){ const d = new Date(monday); d.setDate(monday.getDate() - i*7); arr.push(d); }
+    return arr;
+  }
+
+  // ====== ЧАРТЫ ======
+  function drawBarChart(canvas, data){
+    if(!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const DPR = window.devicePixelRatio || 1;
+    const cssW = canvas.clientWidth || 640;
+    const cssH = canvas.clientHeight || 240;
+    canvas.width  = cssW * DPR;
+    canvas.height = cssH * DPR;
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+
+    const W=cssW, H=cssH;
+    const padL=48, padR=24, padT=20, padB=36;
+    const max = Math.max(1, ...data.map(x=>x.total));
+    const n   = Math.max(1, data.length);
+    const gap = 14;
+    const colW = Math.max(18, (W - padL - padR - gap*(n-1)) / n);
+
+    const styles = getComputedStyle(document.documentElement);
+    const gridColor = styles.getPropertyValue('--chart-grid').trim() || 'rgba(160,180,200,.25)';
+    const textColor = styles.getPropertyValue('--chart-text').trim() || '#111';
+    const gradCss   = styles.getPropertyValue('--chart-fill').trim();
+    const brand     = styles.getPropertyValue('--brand').trim() || '#7bd389';
+
+    const grad = ctx.createLinearGradient(0, padT, 0, H - padB);
+    const m = gradCss.match(/#([0-9a-fA-F]{6,8})/g);
+    if (m && m.length >= 1) { grad.addColorStop(0, m[0]); grad.addColorStop(1, (m[1] || m[0])); }
+    else { grad.addColorStop(0, brand); grad.addColorStop(1, brand + 'cc'); }
+
+    function roundRect(ctx, x, y, w, h, r){
+      const rr = Math.min(r, w/2, h/2);
+      ctx.beginPath(); ctx.moveTo(x+rr, y);
+      ctx.arcTo(x+w, y, x+w, y+h, rr);
+      ctx.arcTo(x+w, y+h, x, y+h, rr);
+      ctx.arcTo(x, y+h, x, y, rr);
+      ctx.arcTo(x, y, x+w, y, rr);
+      ctx.closePath();
+    }
+
+    ctx.clearRect(0,0,W,H);
+    ctx.strokeStyle = gridColor; ctx.lineWidth = 1; ctx.setLineDash([4,4]);
+    const lines = 5; ctx.beginPath();
+    for(let i=0;i<=lines;i++){ const y = padT + (H - padT - padB) * (i/lines); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); }
+    ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = textColor; ctx.font = '12px system-ui'; ctx.textBaseline = 'middle';
+    for(let i=0;i<=lines;i++){ const val = Math.round(max * (1 - i/lines)); const y = padT + (H - padT - padB) * (i/lines); ctx.fillText(String(val), 8, y); }
+
+    data.forEach((x,i)=>{
+      const x0 = padL + i*(colW + gap);
+      const h = (H - padT - padB) * (x.total / max);
+      const y0 = (H - padB) - h;
+      ctx.shadowColor = '#00000033'; ctx.shadowBlur = 8; ctx.fillStyle = grad;
+      roundRect(ctx, x0, y0, colW, h, 8); ctx.fill();
+      ctx.shadowBlur = 0; ctx.fillStyle = textColor; ctx.font = '12px system-ui';
+      ctx.textBaseline = 'bottom'; ctx.fillText(String(x.total), x0, y0 - 3);
+      ctx.textBaseline = 'alphabetic'; ctx.fillText(x.name, x0, H - 8);
+    });
+  }
+
+  function drawSparkline(canvas, points){
+    if(!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const DPR = window.devicePixelRatio || 1;
+    const cssW = canvas.clientWidth || 120;
+    const cssH = canvas.clientHeight || 24;
+    canvas.width  = cssW * DPR;
+    canvas.height = cssH * DPR;
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+    const W = cssW, H = cssH, pad=3;
+
+    ctx.clearRect(0,0,W,H);
+    if(!points?.length) return;
+    const min = Math.min(...points), max = Math.max(...points);
+    const range = Math.max(1, max - min);
+
+    const brand = getComputedStyle(document.documentElement).getPropertyValue('--brand').trim() || '#7bd389';
+    ctx.strokeStyle = brand;
+    ctx.lineWidth = 2; ctx.beginPath();
+
+    points.forEach((v,i)=>{
+      const x = pad + i*( (W-2*pad)/(points.length-1 || 1) );
+      const y = H - pad - ((v - min)/range)*(H-2*pad);
+      if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+    });
+    ctx.stroke();
+  }
+
+  // ====== ПАНЕЛЬ ======
+  function renderDashboard(mount){
+    const user = getCurrentUser();
+    if(isStudent(user) && user.linked_student_id){
+      navigate(`/attendance?sid=${user.linked_student_id}`); return;
+    }
+
+    // агрегаты по группам
+    const stats = STATE.groups.map(g=>{
+      const studs = byGroup(g.id);
+      const att = STATE.attendance.filter(a=> studs.some(s=>s.id===a.student_id));
+      const total   = sum(att, a=>a.hours);
+      const excused = sum(att, a=>a.excused ? a.hours : 0);
+      return { id:g.id, name:g.name, total, excused };
+    }).sort((a,b)=> a.name.localeCompare(b.name));
+
+    const chartData = stats.map(s=>({name:s.name, total:s.total}));
+
+    // тренды за 8 недель
+    const weeks = lastNWeeks(8);
+    const trends = {};
+    STATE.groups.forEach(g=>{
+      const studs = byGroup(g.id);
+      const pts=[];
+      for(const ws of weeks){
+        const we = new Date(ws); we.setDate(ws.getDate()+6);
+        const sumWeek = STATE.attendance
+          .filter(a=> studs.some(s=>s.id===a.student_id))
+          .filter(a=>{
+            const d = parseDate(a.date);
+            return d >= ws && d <= we;
+          })
+          .reduce((acc,a)=>acc+a.hours,0);
+        pts.push(sumWeek);
+      }
+      trends[g.name]=pts;
+    });
+
+    mount.innerHTML = layoutShell(`
+      <section class="active">
+        ${isStaff(user) ? `
+        <div class="card">
+          <div class="cell"><div class="avatar">GR</div><div>
+            <div class="title">Создать группу</div>
+            <div class="sub">Быстро или списком</div>
+          </div></div>
+
+          <form id="quickGroupForm" style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap">
+            <input name="name" placeholder="Одна группа (например, ИСП-21-1)" style="flex:1">
+            <button class="btn btn-primary" type="submit">Создать</button>
+          </form>
+
+          <form id="bulkGroupsForm" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+            <textarea name="list" rows="4" placeholder="Списком: по одной группе на строку" style="flex:1"></textarea>
+            <button class="btn btn-primary" type="submit">Добавить списком</button>
+            ${user.role==='admin' ? `<button class="btn btn-danger" type="button" id="clearAllBtn">Очистить всё</button>`:''}
+          </form>
+        </div>
+        `:''}
+
+        <div class="card">
+          <div class="cell"><div class="avatar">ST</div><div>
+            <div class="title">Статистика по группам</div>
+            <div class="sub">Сумма часов пропусков</div>
+          </div></div>
+
+          <div class="stats-grid">
+            <div class="stat">
+              <div class="avatar">ΣH</div>
+              <div><div class="val">${sum(stats, s=>s.total)}</div><div class="sub">Всего часов</div></div>
+            </div>
+            <div class="stat">
+              <div class="avatar">OK</div>
+              <div><div class="val">${sum(stats, s=>s.excused)}</div><div class="sub">Уважительных</div></div>
+            </div>
+          </div>
+
+          <div style="height:240px;margin-top:8px">
+            <canvas id="chartTotal" style="width:100%;height:100%"></canvas>
+          </div>
+
+          <table id="statsTable" data-sort-col="0" style="margin-top:6px">
+            <thead>
+              <tr>
+                <th>Группа</th>
+                <th>Всего часов</th>
+                <th>Уважительных</th>
+                <th>Тренд (8 недель)</th>
+                ${isStaff(user)?`<th style="width:1%"></th>`:''}
+              </tr>
+            </thead>
+            <tbody>
+              ${stats.map(s=>`
+                <tr>
+                  <td style="font-weight:600">${s.name}</td>
+                  <td>${s.total}</td>
+                  <td>${s.excused}</td>
+                  <td><canvas class="spark" data-points='${JSON.stringify(trends[s.name]||[])}' style="width:120px;height:24px"></canvas></td>
+                  ${isStaff(user)?`
+                    <td>
+                      <a class="btn btn-primary" href="#/group?id=${s.id}">Открыть</a>
+                      <button class="btn btn-danger" data-del-group="${s.id}">Удалить</button>
+                    </td>
+                  `:''}
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <div class="cell"><div class="avatar">LS</div><div>
+            <div class="title">Группы</div>
+            <div class="sub">Откройте карточку группы</div>
+          </div></div>
+          <div style="display:flex;gap:8px;margin:8px 0">
+            <input id="grpFilter" placeholder="Поиск группы..." style="flex:1">
+          </div>
+          <table id="grpTable">
+            <thead><tr><th>Название</th><th style="width:1%"></th></tr></thead>
+            <tbody>
+              ${STATE.groups.map(g=>`
+                <tr>
+                  <td style="font-weight:600">${g.name}</td>
+                  <td><a class="btn btn-primary" href="#/group?id=${g.id}">Открыть</a></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    `);
+
+    // графики
+    drawBarChart(document.getElementById('chartTotal'), chartData);
+    document.querySelectorAll('canvas.spark').forEach(el=>{
+      const pts = JSON.parse(el.dataset.points||'[]'); drawSparkline(el, pts);
+    });
+
+    // поиск по группам
+    const filterFn = ()=>{
+      const q = (document.getElementById('grpFilter').value||'').toLowerCase();
+      document.querySelectorAll('#grpTable tbody tr').forEach(r=>{
+        r.style.display = r.innerText.toLowerCase().includes(q) ? '' : 'none';
+      });
+    };
+    document.getElementById('grpFilter').addEventListener('input', filterFn);
+
+    // создание одной группы
+    const quickForm = document.getElementById('quickGroupForm');
+    if(quickForm){
+      quickForm.addEventListener('submit', e=>{
+        e.preventDefault();
+        const name = (new FormData(quickForm).get('name')||'').toString().trim();
+        if(!name){ toast('Введите название'); return; }
+        if(STATE.groups.some(g=>g.name.toLowerCase()===name.toLowerCase())){
+          toast('Такая группа уже есть'); return;
+        }
+        const id = STATE.nextIds.group++;
+        STATE.groups.push({id, name});
+        saveState(STATE);
+        toast('Группа создана');
+        router();
+      });
+    }
+
+    // массовое добавление групп
+    const bulkForm = document.getElementById('bulkGroupsForm');
+    if(bulkForm){
+      bulkForm.addEventListener('submit', e=>{
+        e.preventDefault();
+        const txt = (new FormData(bulkForm).get('list')||'').toString();
+        const lines = txt.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+        if(!lines.length){ toast('Список пуст'); return; }
+        let created=0, skipped=0;
+        for(const line of lines){
+          if(STATE.groups.some(g=>g.name.toLowerCase()===line.toLowerCase())){ skipped++; continue; }
+          STATE.groups.push({id:STATE.nextIds.group++, name:line}); created++;
+        }
+        saveState(STATE);
+        toast(`Добавлено групп: ${created}${skipped?`, пропущено (дубликаты): ${skipped}`:''}`);
+        router();
+      });
+    }
+
+    // очистка (только админ)
+    const clearBtn = document.getElementById('clearAllBtn');
+    if(clearBtn){
+      clearBtn.addEventListener('click', ()=>{
+        if(confirm('Точно очистить все данные? Это удалит группы, студентов и пропуски!')){
+          STATE = structuredClone(DEFAULT_STATE);
+          saveState(STATE);
+          toast('Все данные очищены');
+          router();
+        }
+      });
+    }
+
+    // удалить группу
+    document.querySelectorAll('[data-del-group]').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        const id = parseInt(btn.getAttribute('data-del-group'),10);
+        const grp = STATE.groups.find(g=>g.id===id);
+        if(!grp) return;
+        if(!confirm(`Удалить группу «${grp.name}» и всех её студентов/пропуски?`)) return;
+        const studs = byGroup(id).map(s=>s.id);
+        STATE.attendance = STATE.attendance.filter(a=>!studs.includes(a.student_id));
+        STATE.students   = STATE.students.filter(s=>s.group_id!==id);
+        STATE.groups     = STATE.groups.filter(g=>g.id!==id);
+        saveState(STATE);
+        toast('Группа удалена');
+        router();
+      });
+    });
+  }
+
+  // ====== ГРУППА ======
+  function renderGroup(mount, params){
+    const gid = parseInt(params.id||'0',10);
+    const group = STATE.groups.find(g=>g.id===gid);
+    const user = getCurrentUser();
+    if(!group){ mount.innerHTML = layoutShell(`<section class="active"><div class="card">Группа не найдена</div></section>`); return; }
+
+    const students = byGroup(gid).sort((a,b)=>a.full_name.localeCompare(b.full_name));
+    mount.innerHTML = layoutShell(`
+      <section class="active">
+        <div class="card">
+          <div class="cell"><div class="avatar">GR</div><div>
+            <div class="title">Группа ${group.name}</div>
+            <div class="sub">Добавляйте студентов и переходите к их пропускам</div>
+          </div>
+            <div class="end">
+              <a class="btn btn-primary" href="#/">Назад</a>
+              ${isStaff(user)?`<button class="btn btn-danger" id="delGroupBtn">Удалить группу</button>`:''}
+            </div>
+          </div>
+
+          ${isStaff(user)?`
+          <form id="quickStudentForm" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+            <input name="full_name" placeholder="Быстро добавить студента" style="flex:1">
+            <button class="btn btn-primary" type="submit">Добавить</button>
+          </form>
+
+          <form id="bulkStudentsForm" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+            <textarea name="list" rows="5" placeholder="Массово: по одному ФИО на строку" style="flex:1"></textarea>
+            <button class="btn btn-primary" type="submit">Добавить списком</button>
+          </form>
+          `: `<div class="sub">Режим просмотра</div>`}
+        </div>
+
+        <div class="card">
+          <div style="display:flex;gap:8px;margin-bottom:8px">
+            <input id="studFilter" placeholder="Поиск по ФИО..." style="flex:1">
+          </div>
+          <table id="studTable">
+            <thead><tr><th>ФИО</th><th style="width:1%"></th></tr></thead>
+            <tbody>
+              ${students.map(s=>`
+                <tr>
+                  <td style="font-weight:600">${s.full_name}</td>
+                  <td style="white-space:nowrap">
+                    <a class="btn btn-primary" href="#/attendance?sid=${s.id}">Открыть</a>
+                    ${isStaff(user)?`<button class="btn btn-danger" data-del-st="${s.id}">Удалить</button>`:''}
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    `);
+
+    if(isStaff(user)){
+      // быстрый студент
+      document.getElementById('quickStudentForm').addEventListener('submit', (e)=>{
+        e.preventDefault();
+        const name = (new FormData(e.currentTarget).get('full_name')||'').toString().trim();
+        if(!name){ toast('Введите ФИО'); return; }
+        if(STATE.students.some(s=>s.group_id===gid && s.full_name.toLowerCase()===name.toLowerCase())){
+          toast('Такой студент уже есть'); return;
+        }
+        STATE.students.push({ id: STATE.nextIds.student++, full_name: name, group_id: gid });
+        saveState(STATE);
+        toast('Студент добавлен');
+        router();
+      });
+
+      // массово студентов
+      document.getElementById('bulkStudentsForm').addEventListener('submit', (e)=>{
+        e.preventDefault();
+        const txt = (new FormData(e.currentTarget).get('list')||'').toString();
+        const lines = txt.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+        if(!lines.length){ toast('Список пуст'); return; }
+        let created=0, skipped=0;
+        for(const line of lines){
+          if(STATE.students.some(s=>s.group_id===gid && s.full_name.toLowerCase()===line.toLowerCase())){ skipped++; continue; }
+          STATE.students.push({ id: STATE.nextIds.student++, full_name: line, group_id: gid }); created++;
+        }
+        saveState(STATE);
+        toast(`Добавлено студентов: ${created}${skipped?`, пропущено: ${skipped}`:''}`);
+        router();
+      });
+
+      // удалить группу
+      document.getElementById('delGroupBtn')?.addEventListener('click', ()=>{
+        if(!confirm(`Удалить группу «${group.name}» и всех её студентов/пропуски?`)) return;
+        const ids = byGroup(gid).map(s=>s.id);
+        STATE.attendance = STATE.attendance.filter(a=>!ids.includes(a.student_id));
+        STATE.students   = STATE.students.filter(s=>s.group_id!==gid);
+        STATE.groups     = STATE.groups.filter(g=>g.id!==gid);
+        saveState(STATE);
+        toast('Группа удалена');
+        navigate('/');
+      });
+
+      // удалить студента
+      document.querySelectorAll('[data-del-st]').forEach(btn=>{
+        btn.addEventListener('click', ()=>{
+          const sid = parseInt(btn.getAttribute('data-del-st'),10);
+          const st = STATE.students.find(s=>s.id===sid);
+          if(!st) return;
+          if(!confirm(`Удалить студента «${st.full_name}» и его пропуски?`)) return;
+          STATE.attendance = STATE.attendance.filter(a=>a.student_id!==sid);
+          STATE.students   = STATE.students.filter(s=>s.id!==sid);
+          saveState(STATE);
+          toast('Студент удалён');
+          router();
+        });
+      });
+    }
+
+    // фильтр студентов
+    const filterFn = ()=>{
+      const q=(document.getElementById('studFilter').value||'').toLowerCase();
+      document.querySelectorAll('#studTable tbody tr').forEach(r=>{
+        r.style.display = r.innerText.toLowerCase().includes(q)?'':'none';
+      });
+    };
+    document.getElementById('studFilter').addEventListener('input', filterFn);
+  }
+
+  // ====== ПРОПУСКИ ======
+  const REASONS = ["Больничный","Олимпиада/Соревнования","Практика/Стажировка","Административное","Другое"];
+
+  function renderAttendance(mount, params){
+    const sid = parseInt(params.sid||'0',10);
+    const st  = STATE.students.find(s=>s.id===sid);
+    if(!st){ mount.innerHTML = layoutShell(`<section class="active"><div class="card">Студент не найден</div></section>`); return; }
+    const group = STATE.groups.find(g=>g.id===st.group_id);
+    const user = getCurrentUser();
+
+    if(isStudent(user) && user.linked_student_id !== sid){
+      toast('Доступ запрещён'); navigate(`/attendance?sid=${user.linked_student_id||sid}`); return;
+    }
+
+    const records = byStudent(sid).sort((a,b)=> b.date.localeCompare(a.date));
+    const total = sum(records, r=>r.hours);
+    const exc   = sum(records, r=>r.excused ? r.hours : 0);
+
+    // Heatmap 60 дней
+    const daysWindow = 60;
+    const end = new Date();
+    const start = new Date(end); start.setDate(end.getDate()- (daysWindow-1));
+    const byDay = {};
+    records.forEach(r=>{ byDay[r.date] = (byDay[r.date]||0) + r.hours; });
+    const heat = [];
+    for(let d=new Date(start); d<=end; d.setDate(d.getDate()+1)){ heat.push(byDay[fmt(d)]||0); }
+
+    const reasonsOptions = REASONS.map(r=>`<option value="${r}">${r}</option>`).join('');
+
+    mount.innerHTML = layoutShell(`
+      <section class="active">
+        <div class="card">
+          <div class="cell"><div class="avatar">ST</div><div>
+            <div class="title">${st.full_name}</div>
+            <div class="sub">${group?.name || ''}</div>
+          </div>
+            <div class="end">
+              <a class="btn btn-primary" href="#/group?id=${group?.id||''}">К группе</a>
+            </div>
+          </div>
+
+          ${isStaff(user)?`
+          <form id="addAttForm" class="grid" style="margin-top:6px">
+            <label>Дата <input type="date" name="date" value="${todayStr()}"></label>
+            <label>Часы <input type="number" name="hours" min="1" value="2" required></label>
+            <label>Уважительная
+              <select name="excused"><option value="0">Нет</option><option value="1">Да</option></select>
+            </label>
+            <label>Основание
+              <select name="reason_sel">${reasonsOptions}</select>
+              <input name="reason" placeholder="Если «Другое», укажите здесь" style="margin-top:6px">
+            </label>
+            <div><button class="btn btn-primary" type="submit">Добавить</button></div>
+          </form>
+          `: `<div class="sub">Режим просмотра • изменений нет</div>`}
+        </div>
+
+        <div class="card">
+          <div class="cell"><div class="avatar">HI</div><div>
+            <div class="title">История</div><div class="sub">Последние 60 дней</div>
+          </div></div>
+
+          <div class="row" style="margin:6px 0">
+            <div class="heatbar" style="display:grid;grid-template-columns:repeat(60,1fr);gap:1px;width:100%">
+              ${heat.map(v=>{
+                let cls = v>=6 ? 'var(--heat-top)' : v>=3 ? 'var(--heat-high)' : v>=1 ? 'var(--heat-mid)' : 'var(--heat-day)';
+                return `<div class="heatcell" title="${v} ч" style="height:8px;border-radius:2px;background:${cls}"></div>`;
+              }).join('')}
+            </div>
+          </div>
+
+          <table style="margin-top:8px">
+            <thead><tr><th>Дата</th><th>Часы</th><th>Уважительная</th><th>Основание</th>${isStaff(user)?'<th>Действия</th>':''}</tr></thead>
+            <tbody>
+              ${records.map(r=>`
+                <tr>
+                  <td>${r.date}</td>
+                  <td>${r.hours}</td>
+                  <td>${r.excused ? 'Да' : 'Нет'}</td>
+                  <td>${r.reason || ''}</td>
+                  ${isStaff(user)?`<td><button class="btn btn-danger" data-del-att="${r.id}">Удалить</button></td>`:''}
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+          <div class="sub" style="margin-top:6px">
+            Всего: <b>${total}</b> ч • Уважительных: <b>${exc}</b> ч
+          </div>
+        </div>
+      </section>
+    `);
+
+    if(isStaff(user)){
+      document.getElementById('addAttForm').addEventListener('submit', (e)=>{
+        e.preventDefault();
+        const fd = new FormData(e.currentTarget);
+        const date  = (fd.get('date')||todayStr()).toString();
+        const hours = parseInt(fd.get('hours')||'1',10);
+        const excused = (fd.get('excused')||'0').toString()==='1';
+        const reason_sel = (fd.get('reason_sel')||'').toString().trim();
+        const reason_free = (fd.get('reason')||'').toString().trim();
+        const reason = (reason_sel==='Другое' && reason_free) ? reason_free : reason_sel;
+
+        if(hours<=0){ toast('Часы должны быть ≥1'); return; }
+
+        STATE.attendance.push({
+          id: STATE.nextIds.attendance++,
+          student_id: sid,
+          date, hours, excused, reason: reason || null
+        });
+        saveState(STATE);
+        toast('Пропуск добавлен');
+        router();
+        navigate(`#/attendance?sid=${sid}`);
+      });
+
+      document.querySelectorAll('[data-del-att]').forEach(btn=>{
+        btn.addEventListener('click', ()=>{
+          const id = parseInt(btn.getAttribute('data-del-att'),10);
+          if(!confirm('Удалить запись пропуска?')) return;
+          STATE.attendance = STATE.attendance.filter(a=>a.id!==id);
+          saveState(STATE);
+          toast('Запись удалена');
+          router();
+          navigate(`#/attendance?sid=${sid}`);
+        });
+      });
+    }
+  }
+
+  // ==== показ/скрытие пароля на формах =====
+  function attachPasswordToggles(scope=document){
+    scope.querySelectorAll('input[type="password"]').forEach(inp=>{
+      if(inp.dataset.hasToggle) return;
+      const wrap = document.createElement('div');
+      wrap.style.position='relative';
+      inp.parentElement.insertBefore(wrap, inp);
+      wrap.appendChild(inp);
+      const btn = document.createElement('button');
+      btn.type='button'; btn.textContent='Показать';
+      btn.className='btn btn-primary';
+      btn.style.position='absolute'; btn.style.right='6px'; btn.style.top='6px';
+      btn.style.padding='6px 10px'; btn.style.fontSize='.85rem';
+      btn.addEventListener('click', ()=>{
+        const on = inp.type==='text';
+        inp.type = on ? 'password' : 'text';
+        btn.textContent = on ? 'Показать' : 'Скрыть';
+      });
+      wrap.appendChild(btn);
+      inp.dataset.hasToggle='1';
+    });
+  }
+
+  // Переопределим router, чтобы вешать тогглеры после рендера
+  const _routerOrig = router;
+  router = function(){
+    _routerOrig();
+    attachPasswordToggles(document);
+  };
+
+  // Перерисовка графиков при ресайзе
+  let _resizeTimer=null;
+  window.addEventListener('resize', ()=>{
+    clearTimeout(_resizeTimer);
+    _resizeTimer = setTimeout(()=>{
+      const bar = document.getElementById('chartTotal');
+      if(bar){
+        const stats = STATE.groups.map(g=>{
+          const studs = STATE.students.filter(s=>s.group_id===g.id);
+          const att = STATE.attendance.filter(a=> studs.some(s=>s.id===a.student_id));
+          const total = att.reduce((acc,a)=>acc+a.hours,0);
+          return { name:g.name, total };
+        });
+        drawBarChart(bar, stats);
+      }
+      document.querySelectorAll('canvas.spark').forEach(el=>{
+        const pts = JSON.parse(el.dataset.points||'[]'); drawSparkline(el, pts);
+      });
+    }, 120);
+  });
+  </script>
+
+</body>
+</html>
